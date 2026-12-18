@@ -42,16 +42,19 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 
+
 const PORT = parseInt(process.env.PORT, 10) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const IS_PROD = process.env.NODE_ENV === 'production';
+
 
 // DATA_FILE="" atau "memory" -> murni in-memory (tanpa file)
 // Di Vercel, direktori proyek bersifat read-only sehingga default diarahkan ke /tmp
 const DATA_FILE = process.env.DATA_FILE === undefined
   ? (process.env.VERCEL ? path.join('/tmp', 'chemstep-db.json') : path.join(__dirname, 'data', 'chemstep-db.json'))
   : (/^(|memory|:memory:)$/i.test(process.env.DATA_FILE) ? null : path.resolve(process.env.DATA_FILE));
+
 
 const TOTAL_QUESTIONS = 70;        // id soal 1..70
 const TOTAL_TOPICS = 14;           // 70 soal / 5 per submateri
@@ -65,9 +68,11 @@ const LOGIN_MAX_FAIL = 8;          // gagal login per (IP+username) per 15 menit
 const ROLES = ['guru', 'siswa'];
 const ROLE_LABEL = { guru: 'Guru', siswa: 'Siswa' };
 
+
 // Kode registrasi guru: hanya yang tahu kode ini yang bisa mendaftar sebagai guru.
 const TEACHER_CODE = process.env.TEACHER_SIGNUP_CODE ||
   (IS_PROD ? crypto.randomBytes(5).toString('hex').toUpperCase() : 'GURU-CHEMSTEP');
+
 
 // ---------- penyimpanan ----------
 const db = {
@@ -82,6 +87,7 @@ const hits = new Map();            // ip -> { n, reset }
 const loginFails = new Map();      // ip|username -> { n, reset }
 const revokedSessions = new Map(); // sid -> exp
 
+
 function applyRaw(raw) {
   db.users.clear(); db.progress.clear(); db.assignments.clear(); db.materials.clear(); db.activity.clear();
   for (const u of raw.users || []) db.users.set(u.id, u);
@@ -91,6 +97,7 @@ function applyRaw(raw) {
   for (const m of raw.materials || []) db.materials.set(m.id, m);
   for (const [k, v] of Object.entries(raw.activity || {})) db.activity.set(k, v);
 }
+
 
 function loadDB() {
   if (!DATA_FILE) return;
@@ -102,6 +109,7 @@ function loadDB() {
   applyRaw(raw);
 }
 
+
 // ---------- penyimpanan bersama (Upstash Redis / Vercel KV lewat REST) ----------
 // Di Vercel (serverless) tiap instance punya memori & /tmp sendiri, sehingga akun yang dibuat di satu
 // instance tidak dikenal instance lain -> request berikutnya 401 -> pengguna langsung ter-logout.
@@ -110,8 +118,11 @@ const KV_URL = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_UR
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
 const KV_KEY = process.env.KV_DB_KEY || 'chemstep:db';
 const KV_ON = Boolean(KV_URL && KV_TOKEN);
+let KV_HOST = null;
+try { KV_HOST = KV_URL ? new URL(KV_URL).host : null; } catch { KV_HOST = 'URL tidak valid'; }
 const SERVERLESS = Boolean(process.env.VERCEL);
 let kvDirty = false;
+
 
 async function kvCmd(cmd) {
   const r = await fetch(KV_URL, {
@@ -134,6 +145,7 @@ async function kvSave() {
   try { await kvCmd(['SET', KV_KEY, snapshot()]); }
   catch (e) { kvDirty = true; console.error('Gagal menyimpan ke KV:', e.message); throw e; }
 }
+
 
 let saveTimer = null;
 function snapshot() {
@@ -170,6 +182,7 @@ function persist() {
   if (!saveTimer) saveTimer = setTimeout(saveNow, 400);
 }
 
+
 function sweep() {
   const now = Date.now();
   for (const [sid, exp] of revokedSessions) if (now > exp) revokedSessions.delete(sid);
@@ -178,10 +191,12 @@ function sweep() {
 }
 setInterval(sweep, 10 * 60 * 1000).unref();
 
+
 // ---------- util ----------
 const newId = () => crypto.randomBytes(8).toString('hex');
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const SESSION_SECRET = sha(process.env.SESSION_SECRET || process.env.TEACHER_SIGNUP_CODE || 'chemstep-default-secret');
+
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newClassCode() {
@@ -192,6 +207,7 @@ function newClassCode() {
     if (![...db.users.values()].some(u => u.classCode === c)) return c;
   }
 }
+
 
 function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
   return new Promise((resolve, reject) =>
@@ -206,10 +222,12 @@ async function verifyPassword(pw, user) {
 let DUMMY = null;
 hashPassword('dummy-password').then(d => { DUMMY = d; });
 
+
 // ---------- validasi ----------
 const ID_RE = /^[a-f0-9]{16}$/;
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
 
 function cleanLearned(a) {
   if (!Array.isArray(a)) return null;
@@ -220,6 +238,7 @@ function cleanLearned(a) {
   }
   return [...s].sort((x, y) => x - y);
 }
+
 
 function cleanDrafts(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
@@ -237,6 +256,7 @@ function cleanDrafts(o) {
   return out;
 }
 
+
 function cleanAssignment(b) {
   const title = str(b.title, 120);
   const description = str(b.description, 2000);
@@ -247,6 +267,7 @@ function cleanAssignment(b) {
   if (!questionIds || !questionIds.length) return { error: 'Pilih minimal 1 soal untuk tugas.' };
   return { value: { title, description, questionIds, due } };
 }
+
 
 function cleanMaterial(b) {
   const title = str(b.title, 120);
@@ -260,6 +281,7 @@ function cleanMaterial(b) {
   return { value: { title, body, link, topic } };
 }
 
+
 // ---------- helper HTTP ----------
 const SEC_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -267,6 +289,7 @@ const SEC_HEADERS = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
+
 
 function sendJSON(res, status, obj, extraHeaders) {
   const body = JSON.stringify(obj);
@@ -280,6 +303,7 @@ function sendJSON(res, status, obj, extraHeaders) {
   res.end(body);
 }
 const fail = (status, msg, code) => { throw { status, msg, code }; };
+
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -300,10 +324,12 @@ function readBody(req) {
   });
 }
 
+
 function clientIP(req) {
   const xf = req.headers['x-forwarded-for'];
   return (xf ? String(xf).split(',')[0].trim() : req.socket.remoteAddress) || 'unknown';
 }
+
 
 function limited(req) {
   const ip = clientIP(req), now = Date.now();
@@ -311,6 +337,7 @@ function limited(req) {
   if (!h || now > h.reset) { h = { n: 0, reset: now + 60000 }; hits.set(ip, h); }
   return ++h.n > RATE_LIMIT;
 }
+
 
 function parseCookies(req) {
   const out = {};
@@ -328,11 +355,13 @@ function sessionCookie(req, token, maxAgeSec) {
   return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}` + (isHttps(req) ? '; Secure' : '');
 }
 
+
 function signSession(payload) {
   const data = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(data).digest('base64url');
   return `${data}.${sig}`;
 }
+
 
 function getSession(req) {
   const token = parseCookies(req)[SESSION_COOKIE];
@@ -340,21 +369,25 @@ function getSession(req) {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
 
+
   const [data, sig] = parts;
   const expected = crypto.createHmac('sha256', SESSION_SECRET).update(data).digest('base64url');
   const a = Buffer.from(sig), b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+
 
   let payload;
   try { payload = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')); } catch { return null; }
   if (!payload || typeof payload !== 'object') return null;
   if (Date.now() > payload.exp || revokedSessions.has(payload.sid)) return null;
 
+
   const user = db.users.get(payload.uid);
   if (!user) return null;
   if (payload.pwv && user.hash.slice(0, 8) !== payload.pwv) return null;
   return { key: payload.sid, exp: payload.exp, user };
 }
+
 
 function createSession(userId) {
   const u = db.users.get(userId);
@@ -366,6 +399,7 @@ function createSession(userId) {
   });
 }
 
+
 function publicUser(u) {
   const out = { id: u.id, role: u.role, roleLabel: ROLE_LABEL[u.role], name: u.name, username: u.username };
   if (u.role === 'guru') out.classCode = u.classCode;
@@ -376,11 +410,13 @@ function publicUser(u) {
   return out;
 }
 
+
 function touch(userId) {
   const now = Date.now(), prev = db.activity.get(userId) || 0;
   db.activity.set(userId, now);
   if (now - prev > 60000) persist();
 }
+
 
 // ---------- ringkasan siswa (dipakai dashboard guru) ----------
 function studentSummary(u) {
@@ -421,6 +457,7 @@ function removeUserData(userId) {
   db.results = db.results.filter(r => r.userId !== userId);
 }
 
+
 // ---------- validasi akun ----------
 function validateAccount(b, { needCode = false } = {}) {
   const name = str(b.name, 60).replace(/\s+/g, ' ');
@@ -445,10 +482,12 @@ async function createUser({ id, role, name, username, password, salt: fixedSalt,
   return u;
 }
 
+
 // ---------- API ----------
 async function handleApi(req, res, url) {
   if (limited(req)) return sendJSON(res, 429, { error: 'Terlalu banyak request, coba lagi sebentar.' });
   const p = url.pathname, method = req.method;
+
 
   // Perlindungan CSRF sederhana: request yang mengubah data wajib ber-Content-Type JSON
   // (form lintas situs tidak bisa mengirim header ini tanpa preflight CORS).
@@ -456,10 +495,12 @@ async function handleApi(req, res, url) {
     return sendJSON(res, 415, { error: 'Content-Type harus application/json' });
   }
 
+
   if (p === '/api/health' && method === 'GET') {
     return sendJSON(res, 200, { status: 'ok', uptime: Math.round(process.uptime()), users: db.users.size,
-      sharedStorage: KV_ON, ...(SERVERLESS && !KV_ON ? { warning: 'Serverless tanpa KV_REST_API_URL/KV_REST_API_TOKEN: akun tidak dibagi antar instance, login bisa langsung ter-logout.' } : {}) });
+      sharedStorage: KV_ON, kvHost: KV_HOST, deployment: process.env.VERCEL_URL || null, env: process.env.VERCEL_ENV || null, ...(SERVERLESS && !KV_ON ? { warning: 'Serverless tanpa KV_REST_API_URL/KV_REST_API_TOKEN: akun tidak dibagi antar instance, login bisa langsung ter-logout.' } : {}) });
   }
+
 
   // ----- auth publik -----
   if (p === '/api/auth/login' && method === 'POST') {
@@ -471,6 +512,7 @@ async function handleApi(req, res, url) {
     let f = loginFails.get(fk);
     if (f && now > f.reset) { loginFails.delete(fk); f = null; }
     if (f && f.n >= LOGIN_MAX_FAIL) fail(429, 'Terlalu banyak percobaan gagal. Coba lagi dalam 15 menit.');
+
 
     const user = [...db.users.values()].find(u => u.username === username);
     const ok = user ? await verifyPassword(password, user) : (DUMMY && await verifyPassword(password, DUMMY), false);
@@ -488,6 +530,7 @@ async function handleApi(req, res, url) {
     touch(user.id);
     return sendJSON(res, 200, { user: publicUser(user) }, { 'Set-Cookie': sessionCookie(req, token, SESSION_TTL / 1000) });
   }
+
 
   if (p === '/api/auth/register' && method === 'POST') {
     const b = await readBody(req);
@@ -509,11 +552,13 @@ async function handleApi(req, res, url) {
     return sendJSON(res, 201, { user: publicUser(user) }, { 'Set-Cookie': sessionCookie(req, token, SESSION_TTL / 1000) });
   }
 
+
   if (p === '/api/auth/logout' && method === 'POST') {
     const s = getSession(req);
     if (s) revokedSessions.set(s.key, s.exp);
     return sendJSON(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(req, '', 0) });
   }
+
 
   // ----- semua endpoint di bawah ini wajib login -----
   const sess = getSession(req);
@@ -522,7 +567,9 @@ async function handleApi(req, res, url) {
   touch(me.id);
   const requireRole = role => { if (me.role !== role) fail(403, `Fitur ini khusus ${ROLE_LABEL[role]}.`, 'FORBIDDEN'); };
 
+
   if (p === '/api/auth/me' && method === 'GET') return sendJSON(res, 200, { user: publicUser(me) });
+
 
   if (p === '/api/auth/password' && method === 'POST') {
     const b = await readBody(req);
@@ -534,6 +581,7 @@ async function handleApi(req, res, url) {
     const newToken = createSession(me.id);
     return sendJSON(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(req, newToken, SESSION_TTL / 1000) });
   }
+
 
   // ----- progres (siswa) -----
   if (p === '/api/progress') {
@@ -564,6 +612,7 @@ async function handleApi(req, res, url) {
     fail(405, 'Method tidak diizinkan');
   }
 
+
   if (p === '/api/quiz-results' && method === 'POST') {
     requireRole('siswa');
     const b = await readBody(req);
@@ -581,10 +630,12 @@ async function handleApi(req, res, url) {
     return sendJSON(res, 201, { ok: true });
   }
 
+
   if (p === '/api/quiz-results' && method === 'GET') {
     requireRole('siswa');
     return sendJSON(res, 200, { results: db.results.filter(r => r.userId === me.id).slice(-100) });
   }
+
 
   if (p === '/api/stats' && method === 'GET') {
     const n = db.results.length;
@@ -597,6 +648,7 @@ async function handleApi(req, res, url) {
       learners: db.progress.size,
     });
   }
+
 
   // ----- tugas & materi -----
   for (const [base, store, clean, label] of [
@@ -632,9 +684,11 @@ async function handleApi(req, res, url) {
     }
   }
 
+
   // ----- khusus guru -----
   if (p.startsWith('/api/teacher/')) {
     requireRole('guru');
+
 
     if (p === '/api/teacher/overview' && method === 'GET') {
       const students = studentsOf(me.id).map(studentSummary).sort((a, b) => a.name.localeCompare(b.name, 'id'));
@@ -644,16 +698,19 @@ async function handleApi(req, res, url) {
       return sendJSON(res, 200, { classCode: me.classCode, students, results });
     }
 
+
     if (p === '/api/teacher/class-code' && method === 'POST') {
       me.classCode = newClassCode(); persist();
       return sendJSON(res, 200, { classCode: me.classCode });
     }
+
 
     if (p === '/api/teacher/students' && method === 'POST') {
       const acc = validateAccount(await readBody(req));
       const u = await createUser({ role: 'siswa', ...acc, teacherId: me.id });
       return sendJSON(res, 201, { student: studentSummary(u) });
     }
+
 
     let m = p.match(/^\/api\/teacher\/students\/([^/]+)$/);
     if (m) {
@@ -691,8 +748,10 @@ async function handleApi(req, res, url) {
     }
   }
 
+
   return sendJSON(res, 404, { error: 'Endpoint tidak ditemukan' });
 }
+
 
 // ---------- akun demo (hanya di luar production atau saat SEED_DEMO=1, saat database kosong) ----------
 async function seedDemo() {
@@ -719,6 +778,7 @@ async function seedDemo() {
   console.log(`Akun demo dibuat — Guru: guru / guru123 · Siswa: siswa / siswa123 · Kode kelas: ${g.classCode}`);
 }
 
+
 // ---------- file statis ----------
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -729,6 +789,7 @@ const MIME = {
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.webmanifest', '.svg']);
 const fileCache = new Map(); // path -> { buf, gz, mtime }
 
+
 function serveStatic(req, res, url) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { Allow: 'GET, HEAD' }); return res.end();
@@ -738,8 +799,10 @@ function serveStatic(req, res, url) {
   if (rel.includes('\0')) { res.writeHead(400); return res.end(); }
   if (rel.endsWith('/')) rel += 'index.html';
 
+
   let file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (file !== PUBLIC_DIR && !file.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(403); return res.end(); }
+
 
   let st;
   try { st = fs.statSync(file); } catch { st = null; }
@@ -750,6 +813,7 @@ function serveStatic(req, res, url) {
     try { st = fs.statSync(file); } catch { res.writeHead(404); return res.end('Not found'); }
   }
 
+
   const ext = path.extname(file).toLowerCase();
   let c = fileCache.get(file);
   if (!c || c.mtime !== st.mtimeMs) {
@@ -757,6 +821,7 @@ function serveStatic(req, res, url) {
     c = { buf, gz: COMPRESSIBLE.has(ext) ? zlib.gzipSync(buf) : null, mtime: st.mtimeMs };
     fileCache.set(file, c);
   }
+
 
   const isShell = ext === '.html' || path.basename(file) === 'sw.js' || ext === '.webmanifest';
   const headers = {
@@ -767,6 +832,7 @@ function serveStatic(req, res, url) {
   };
   if (path.basename(file) === 'sw.js') headers['Service-Worker-Allowed'] = '/';
 
+
   const useGz = c.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   const body = useGz ? c.gz : c.buf;
   if (useGz) headers['Content-Encoding'] = 'gzip';
@@ -774,6 +840,7 @@ function serveStatic(req, res, url) {
   res.writeHead(200, headers);
   res.end(req.method === 'HEAD' ? undefined : body);
 }
+
 
 // ---------- server Express ----------
 loadDB();
@@ -783,8 +850,10 @@ const ready = (async () => {
   await seedDemo();
 })().catch(e => console.error(e));
 
+
 const app = express();
 app.disable('x-powered-by');
+
 
 app.use(async (req, res) => {
   try {
@@ -793,7 +862,12 @@ app.use(async (req, res) => {
     if (url.pathname.startsWith('/api/')) {
       if (KV_ON && SERVERLESS) {
         // sinkronkan dengan snapshot bersama di awal request, dan simpan perubahan sebelum respons selesai
-        await kvLoad();
+        try { await kvLoad(); } catch (e) {
+          // jangan lanjut dengan data kosong/usang: tampilkan penyebab yang jelas
+          const reason = String(e && e.message || e) + (e && e.cause && e.cause.code ? ' (' + e.cause.code + ')' : '');
+          console.error('Gagal memuat dari KV:', reason);
+          return sendJSON(res, 503, { error: 'Penyimpanan data (KV) tidak dapat dihubungi.', kvError: reason, kvHost: KV_HOST, deployment: process.env.VERCEL_URL || null, env: process.env.VERCEL_ENV || null });
+        }
         const origEnd = res.end.bind(res);
         res.end = (...a) => {
           if (!kvDirty) return origEnd(...a);
@@ -812,6 +886,7 @@ app.use(async (req, res) => {
 });
 app.ready = ready;
 
+
 // Kompatibilitas dengan test.js (server.address, server.close, server.listening)
 let activeServer = null;
 const origListen = app.listen.bind(app);
@@ -829,6 +904,7 @@ Object.defineProperty(app, 'listening', {
 });
 app.keepAliveTimeout = 65000;
 
+
 if (require.main === module) {
   ready.then(() => {
     const server = app.listen(PORT, HOST, () => {
@@ -842,4 +918,7 @@ if (require.main === module) {
   });
 }
 
+
 module.exports = app;
+
+
