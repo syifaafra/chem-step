@@ -114,8 +114,20 @@ function loadDB() {
 // Di Vercel (serverless) tiap instance punya memori & /tmp sendiri, sehingga akun yang dibuat di satu
 // instance tidak dikenal instance lain -> request berikutnya 401 -> pengguna langsung ter-logout.
 // Dengan KV, semua instance membaca/menulis satu snapshot yang sama.
-const KV_URL = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
-const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+// Nama variabel bisa berprefix (mis. CHEM_STEP_KV_REST_API_URL saat store dihubungkan dengan "Custom Prefix").
+// Nama persis didahulukan; lalu nama apa pun yang berakhiran sama (token read-only tidak ikut cocok).
+function envPick(names) {
+  for (const n of names) if (process.env[n]) return { name: n, value: process.env[n] };
+  for (const n of names) {
+    const k = Object.keys(process.env).find(x => x.endsWith('_' + n) && process.env[x]);
+    if (k) return { name: k, value: process.env[k] };
+  }
+  return { name: null, value: '' };
+}
+const KV_URL_ENV = envPick(['KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL']);
+const KV_TOKEN_ENV = envPick(['KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN']);
+const KV_URL = KV_URL_ENV.value.replace(/\/+$/, '');
+const KV_TOKEN = KV_TOKEN_ENV.value;
 const KV_KEY = process.env.KV_DB_KEY || 'chemstep:db';
 const KV_ON = Boolean(KV_URL && KV_TOKEN);
 let KV_HOST = null;
@@ -498,7 +510,7 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/health' && method === 'GET') {
     return sendJSON(res, 200, { status: 'ok', uptime: Math.round(process.uptime()), users: db.users.size,
-      sharedStorage: KV_ON, kvHost: KV_HOST, deployment: process.env.VERCEL_URL || null, env: process.env.VERCEL_ENV || null, ...(SERVERLESS && !KV_ON ? { warning: 'Serverless tanpa KV_REST_API_URL/KV_REST_API_TOKEN: akun tidak dibagi antar instance, login bisa langsung ter-logout.' } : {}) });
+      sharedStorage: KV_ON, kvHost: KV_HOST, kvVar: KV_URL_ENV.name, deployment: process.env.VERCEL_URL || null, env: process.env.VERCEL_ENV || null, ...(SERVERLESS && !KV_ON ? { warning: 'Serverless tanpa KV_REST_API_URL/KV_REST_API_TOKEN: akun tidak dibagi antar instance, login bisa langsung ter-logout.' } : {}) });
   }
 
 
@@ -866,7 +878,7 @@ app.use(async (req, res) => {
           // jangan lanjut dengan data kosong/usang: tampilkan penyebab yang jelas
           const reason = String(e && e.message || e) + (e && e.cause && e.cause.code ? ' (' + e.cause.code + ')' : '');
           console.error('Gagal memuat dari KV:', reason);
-          return sendJSON(res, 503, { error: 'Penyimpanan data (KV) tidak dapat dihubungi.', kvError: reason, kvHost: KV_HOST, deployment: process.env.VERCEL_URL || null, env: process.env.VERCEL_ENV || null });
+          return sendJSON(res, 503, { error: 'Penyimpanan data (KV) tidak dapat dihubungi.', kvError: reason, kvHost: KV_HOST, kvVar: KV_URL_ENV.name, deployment: process.env.VERCEL_URL || null, env: process.env.VERCEL_ENV || null });
         }
         const origEnd = res.end.bind(res);
         res.end = (...a) => {
@@ -920,5 +932,6 @@ if (require.main === module) {
 
 
 module.exports = app;
+
 
 
